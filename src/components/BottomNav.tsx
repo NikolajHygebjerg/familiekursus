@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import NavIcon, { type NavIconName } from "@/components/NavIcons";
+import { isAppSuperAdmin } from "@/lib/super-admin";
 
 interface NavItem {
   href: string;
@@ -11,6 +12,7 @@ interface NavItem {
   icon: NavIconName;
   adminOnly?: boolean;
   userOnly?: boolean;
+  superAdminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -22,13 +24,23 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Workshops", icon: "workshops", adminOnly: true },
   { href: "/tilmeld", label: "Tilmeld", icon: "register", userOnly: true },
   { href: "/familieloeb", label: "Familieløbet", icon: "race", adminOnly: true },
+  {
+    href: "/kursusleder/familier",
+    label: "Familier",
+    icon: "register",
+    superAdminOnly: true,
+  },
 ];
 
 export default function BottomNav() {
   const pathname = usePathname();
-  const { isAdmin } = useAuth();
+  const { isAdmin, email } = useAuth();
+  const superAdmin = isAppSuperAdmin(email);
   const navItems = NAV_ITEMS.filter(
-    (item) => !(item.adminOnly && !isAdmin) && !(item.userOnly && isAdmin)
+    (item) =>
+      !(item.adminOnly && !isAdmin) &&
+      !(item.userOnly && isAdmin) &&
+      !(item.superAdminOnly && !superAdmin)
   );
 
   return (

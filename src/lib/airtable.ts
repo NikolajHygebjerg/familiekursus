@@ -1403,6 +1403,14 @@ export async function getWorkshopoversigtParticipants(
   return getActivityParticipantsFromYearTable(fieldKey);
 }
 
+export interface AdminFamilySummary {
+  login: string;
+  displayFamilie: string;
+  memberCount: number;
+  brugerRecordId: string | null;
+  workshopsTilmeldt: boolean;
+}
+
 export interface FamilyMember {
   navn: string;
   workshop1: string | null;
@@ -1420,9 +1428,107 @@ export interface FamilyMember {
   type?: string | null;
 }
 
+export interface FamilyMemberRecord extends FamilyMember {
+  recordId: string;
+}
+
 function getFirstWorkshopValue(record: AirtableRecord, possibleNames: string[]): string | null {
   const values = getWorkshopValues(record, possibleNames);
   return values.length > 0 ? values[0] : null;
+}
+
+/** Alle familier grupperet på login (brugernavn / familie-felt) til super-admin. */
+export async function listAdminFamilySummaries(): Promise<AdminFamilySummary[]> {
+  const records = await fetchAllRecords();
+  const byLogin = new Map<
+    string,
+    { login: string; displayFamilie: string; memberCount: number }
+  >();
+
+  for (const record of records) {
+    const brugernavn = getFieldValue(record, BRUGERNAVN_FIELDS);
+    const fam = getFieldValue(record, FAMILIE_FIELDS);
+    const loginRaw = brugernavn || fam;
+    if (!loginRaw) continue;
+    const loginKey = normalizeLoginName(loginRaw).toLowerCase();
+    const entry = byLogin.get(loginKey) || {
+      login: normalizeLoginName(loginRaw),
+      displayFamilie: fam || loginRaw,
+      memberCount: 0,
+    };
+    if (brugernavn) entry.login = normalizeLoginName(brugernavn);
+    if (fam) entry.displayFamilie = fam;
+    entry.memberCount += 1;
+    byLogin.set(loginKey, entry);
+  }
+
+  try {
+    const brugere = await fetchTableRecords(TABLE_BRUGERE);
+    for (const record of brugere) {
+      const brugerLogin = getFieldValue(record, BRUGERE_BRUGERNAVN_FIELDS);
+      if (!brugerLogin) continue;
+      const loginKey = normalizeLoginName(brugerLogin).toLowerCase();
+      if (!byLogin.has(loginKey)) {
+        byLogin.set(loginKey, {
+          login: normalizeLoginName(brugerLogin),
+          displayFamilie: brugerLogin,
+          memberCount: 0,
+        });
+      }
+    }
+  } catch {
+    // Brugere kan mangle
+  }
+
+  const summaries: AdminFamilySummary[] = [];
+  for (const entry of Array.from(byLogin.values())) {
+    const bruger = await getBrugerByLogin(entry.login);
+    summaries.push({
+      login: entry.login,
+      displayFamilie: entry.displayFamilie,
+      memberCount: entry.memberCount,
+      brugerRecordId: bruger?.recordId || null,
+      workshopsTilmeldt: Boolean(bruger?.workshopsTilmeldt),
+    });
+  }
+
+  return summaries.sort((a, b) =>
+    a.displayFamilie.localeCompare(b.displayFamilie, "da")
+  );
+}
+
+export async function getFamilyMemberRecordsByLogin(
+  login: string
+): Promise<FamilyMemberRecord[]> {
+  const normalized = normalizeLoginName(login);
+  const records = await fetchAllRecords();
+  const members: FamilyMemberRecord[] = [];
+
+  for (const record of records) {
+    if (!loginMatchesRecord(record, normalized)) continue;
+    const navn = getFieldValue(record, NAVN_FIELDS);
+    if (!navn?.trim()) continue;
+
+    members.push({
+      recordId: record.id,
+      navn: navn.trim(),
+      workshop1: getFirstWorkshopValue(record, WORKSHOP_FIELDS.workshop1),
+      workshop2: getFirstWorkshopValue(record, WORKSHOP_FIELDS.workshop2),
+      workshop3: getFirstWorkshopValue(record, WORKSHOP_FIELDS.workshop3),
+      workshop4: getFirstWorkshopValue(record, WORKSHOP_FIELDS.workshop4),
+      voksen: getFirstWorkshopValue(record, WORKSHOP_FIELDS.voksen),
+      ledsager1: getFirstWorkshopValue(record, WORKSHOP_LEDSAGER_FIELDS.workshop1),
+      ledsager2: getFirstWorkshopValue(record, WORKSHOP_LEDSAGER_FIELDS.workshop2),
+      ledsager3: getFirstWorkshopValue(record, WORKSHOP_LEDSAGER_FIELDS.workshop3),
+      ledsager4: getFirstWorkshopValue(record, WORKSHOP_LEDSAGER_FIELDS.workshop4),
+      aftengrupper: getFieldValue(record, ACTIVITY_FIELD_OPTIONS.aftengrupper),
+      bornegrupper: getBornegruppeFromRecord(record),
+      type: getFieldValue(record, BARN_VOKSEN_FIELDS),
+      alder: parseAge(getFieldValue(record, ALDER_FIELD_OPTIONS)),
+    });
+  }
+
+  return members.sort((a, b) => a.navn.localeCompare(b.navn, "da"));
 }
 
 export async function getFamilyMembers(familyName: string): Promise<FamilyMember[]> {
