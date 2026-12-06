@@ -11,7 +11,9 @@ export function normalizeBrugernavn(raw: string): string {
 export function rejectAtInBrugernavn(raw: string): string | null {
   const login = normalizeBrugernavn(raw);
   if (!login) return "Angiv et brugernavn";
-  if (login.includes("@")) return BRUGERNAVN_AT_GDPR_MESSAGE;
+  if (login.includes("@") && !isAppSuperAdmin(login)) {
+    return BRUGERNAVN_AT_GDPR_MESSAGE;
+  }
   return null;
 }
 
