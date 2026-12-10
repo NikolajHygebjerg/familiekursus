@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -79,6 +79,20 @@ type Step = "family" | "children" | "adults";
 type WorkshopPersonDraft = Record<MainWorkshopSlot, string>;
 type WorkshopDraft = Record<string, WorkshopPersonDraft>;
 
+function readWorkshopUrlModes(): {
+  extendFamilyMode: boolean;
+  editWorkshopsMode: boolean;
+} {
+  if (typeof window === "undefined") {
+    return { extendFamilyMode: false, editWorkshopsMode: false };
+  }
+  const params = new URLSearchParams(window.location.search);
+  return {
+    extendFamilyMode: params.get("tilfoej") === "1",
+    editWorkshopsMode: params.get("rediger") === "1",
+  };
+}
+
 function adultWorkshopSetViaChildEscort(
   adultNavn: string,
   slot: MainWorkshopSlot,
@@ -113,6 +127,8 @@ function optionLabel(opt: WorkshopOptionDetail, member: FamilyMember): string {
 
 export default function WorkshopTilmeldingPage() {
   const router = useRouter();
+  const [urlModes, setUrlModes] = useState(readWorkshopUrlModes);
+  const { extendFamilyMode, editWorkshopsMode } = urlModes;
   const {
     email,
     familyName,
@@ -122,8 +138,6 @@ export default function WorkshopTilmeldingPage() {
     isAuthReady,
     needsWorkshopRegistration,
   } = useAuth();
-  const [extendFamilyMode, setExtendFamilyMode] = useState(false);
-  const [editWorkshopsMode, setEditWorkshopsMode] = useState(false);
   const [workshopEditsAllowed, setWorkshopEditsAllowed] = useState(false);
   const [editsPolicyLoaded, setEditsPolicyLoaded] = useState(false);
   const [step, setStep] = useState<Step>("family");
@@ -152,10 +166,8 @@ export default function WorkshopTilmeldingPage() {
   externalEscortsRef.current = externalEscorts;
   soloWithoutAdultRef.current = soloWithoutAdult;
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setExtendFamilyMode(params.get("tilfoej") === "1");
-    setEditWorkshopsMode(params.get("rediger") === "1");
+  useLayoutEffect(() => {
+    setUrlModes(readWorkshopUrlModes());
   }, []);
 
   useEffect(() => {
@@ -333,7 +345,8 @@ export default function WorkshopTilmeldingPage() {
       router.replace("/program");
       return;
     }
-    if (!needsWorkshopRegistration && !extendFamilyMode && !editWorkshopsMode) {
+    const { extendFamilyMode: extend, editWorkshopsMode: edit } = readWorkshopUrlModes();
+    if (!needsWorkshopRegistration && !extend && !edit) {
       if (navigatingToWelcomeRef.current || peekPostRegistrationWelcome()) {
         if (!peekPostRegistrationWelcome()) {
           markPostRegistrationWelcome();
