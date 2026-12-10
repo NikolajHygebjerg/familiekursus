@@ -123,6 +123,9 @@ export default function WorkshopTilmeldingPage() {
     needsWorkshopRegistration,
   } = useAuth();
   const [extendFamilyMode, setExtendFamilyMode] = useState(false);
+  const [editWorkshopsMode, setEditWorkshopsMode] = useState(false);
+  const [workshopEditsAllowed, setWorkshopEditsAllowed] = useState(false);
+  const [editsPolicyLoaded, setEditsPolicyLoaded] = useState(false);
   const [step, setStep] = useState<Step>("family");
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [options, setOptions] = useState<Record<WorkshopSlotKey, WorkshopOptionDetail[]>>({
@@ -152,6 +155,26 @@ export default function WorkshopTilmeldingPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setExtendFamilyMode(params.get("tilfoej") === "1");
+    setEditWorkshopsMode(params.get("rediger") === "1");
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/workshop-edits-settings", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        setWorkshopEditsAllowed(Boolean(data?.editsAllowed));
+      })
+      .catch(() => {
+        if (!cancelled) setWorkshopEditsAllowed(false);
+      })
+      .finally(() => {
+        if (!cancelled) setEditsPolicyLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const goToApp = useCallback(
@@ -310,7 +333,7 @@ export default function WorkshopTilmeldingPage() {
       router.replace("/program");
       return;
     }
-    if (!needsWorkshopRegistration && !extendFamilyMode) {
+    if (!needsWorkshopRegistration && !extendFamilyMode && !editWorkshopsMode) {
       if (navigatingToWelcomeRef.current || peekPostRegistrationWelcome()) {
         if (!peekPostRegistrationWelcome()) {
           markPostRegistrationWelcome();
@@ -320,7 +343,27 @@ export default function WorkshopTilmeldingPage() {
       }
       router.replace("/tilmeldte");
     }
-  }, [isAuthReady, email, isAdmin, needsWorkshopRegistration, extendFamilyMode, router]);
+  }, [
+    isAuthReady,
+    email,
+    isAdmin,
+    needsWorkshopRegistration,
+    extendFamilyMode,
+    editWorkshopsMode,
+    router,
+  ]);
+
+  useEffect(() => {
+    if (!isAuthReady || !editWorkshopsMode || !editsPolicyLoaded) return;
+    if (!workshopEditsAllowed) {
+      router.replace("/tilmeldte?rettelser=lukket");
+    }
+  }, [isAuthReady, editWorkshopsMode, editsPolicyLoaded, workshopEditsAllowed, router]);
+
+  useEffect(() => {
+    if (!editWorkshopsMode || loading || members.length === 0) return;
+    setStep((current) => (current === "family" ? "children" : current));
+  }, [editWorkshopsMode, loading, members.length]);
 
   useEffect(() => {
     if (!isAuthReady || !email || isAdmin) return;
@@ -806,9 +849,15 @@ export default function WorkshopTilmeldingPage() {
             acceptPartial,
             partialChoices,
             extendFamily: extendFamilyMode,
+            editWorkshops: editWorkshopsMode,
           }),
         });
         const data = await res.json();
+        if (res.status === 403 && data.code === "EDITS_CLOSED") {
+          setError(data.error || "Rettelser er lukket.");
+          router.replace("/tilmeldte?rettelser=lukket");
+          return;
+        }
         if (res.status === 403 && data.code === "ALREADY_REGISTERED") {
           await goToApp({ registrationComplete: true, syncAuth: true });
           return;
@@ -859,7 +908,7 @@ export default function WorkshopTilmeldingPage() {
         await goToApp({
           registrationComplete: true,
           syncAuth: false,
-          showPostRegistrationWelcome: !extendFamilyMode,
+          showPostRegistrationWelcome: !extendFamilyMode && !editWorkshopsMode,
         });
       } catch (err) {
         setError(err instanceof Error ? err.message : "Fejl");
@@ -867,7 +916,7 @@ export default function WorkshopTilmeldingPage() {
         setSubmitting(false);
       }
     },
-    [email, members, rosterForEscort, goToApp, extendFamilyMode]
+    [email, members, rosterForEscort, goToApp, extendFamilyMode, editWorkshopsMode, router]
   );
 
   const acceptPartialForConflict = useCallback(
@@ -945,7 +994,7 @@ export default function WorkshopTilmeldingPage() {
   return (
     <main className="min-h-screen p-6 pb-24">
       <div className="mx-auto max-w-2xl">
-        {extendFamilyMode && (
+        {(extendFamilyMode || editWorkshopsMode) && (
           <p className="mb-4 text-sm">
             <button
               type="button"
@@ -954,6 +1003,13 @@ export default function WorkshopTilmeldingPage() {
             >
               ← Tilbage til Dine workshops
             </button>
+          </p>
+        )}
+
+        {editWorkshopsMode && (
+          <p className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950">
+            I retter jeres workshopvalg. Barn under 10 år skal stadig have valgt voksen fra familien
+            (eller ledsager fra anden familie) på de hold, hvor det gælder.
           </p>
         )}
 
@@ -1055,10 +1111,12 @@ export default function WorkshopTilmeldingPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStep("family")}
+                  onClick={() =>
+                    editWorkshopsMode ? router.replace("/tilmeldte") : setStep("family")
+                  }
                   className="w-full text-sm text-slate-500 hover:text-slate-700"
                 >
-                  Tilbage til familie
+                  {editWorkshopsMode ? "Tilbage til Dine workshops" : "Tilbage til familie"}
                 </button>
               </div>
             ) : (
@@ -1094,10 +1152,12 @@ export default function WorkshopTilmeldingPage() {
 
                 <button
                   type="button"
-                  onClick={() => setStep("family")}
+                  onClick={() =>
+                    editWorkshopsMode ? router.replace("/tilmeldte") : setStep("family")
+                  }
                   className="w-full text-sm text-slate-500 hover:text-slate-700"
                 >
-                  Tilbage til familie
+                  {editWorkshopsMode ? "Tilbage til Dine workshops" : "Tilbage til familie"}
                 </button>
               </div>
             )}

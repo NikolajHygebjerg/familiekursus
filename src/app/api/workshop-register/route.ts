@@ -27,6 +27,7 @@ import {
 } from "@/lib/workshop-adult-escort";
 import { validateWorkshopPicksForLogin } from "@/lib/workshop-capacity";
 import { getKursusYear } from "@/lib/kursus-year";
+import { getWorkshopEditsAllowedForKursister } from "@/lib/workshop-edits-settings";
 import { NextResponse } from "next/server";
 
 const NAVN_FIELDS = ["Navn", "navn", "Name", "name"];
@@ -142,17 +143,29 @@ export async function POST(request: Request) {
       const acceptPartial = Boolean(body.acceptPartial);
       const partialChoices = (body.partialChoices as Record<string, string[]> | undefined) || {};
       const extendFamily = Boolean(body.extendFamily);
+      const editWorkshops = Boolean(body.editWorkshops);
 
       if (members.length === 0) {
         return NextResponse.json({ error: "Ingen deltagere angivet" }, { status: 400 });
       }
 
+      const editsAllowed = await getWorkshopEditsAllowedForKursister();
+      if (editWorkshops && !editsAllowed) {
+        return NextResponse.json(
+          {
+            error: "Det er ikke muligt at rette workshopvalg lige nu. Kontakt kursuslederen.",
+            code: "EDITS_CLOSED",
+          },
+          { status: 403 }
+        );
+      }
+
       const alreadyRegistered = await hasWorkshopRegistration(login, year);
-      if (alreadyRegistered && !extendFamily) {
+      if (alreadyRegistered && !extendFamily && !(editWorkshops && editsAllowed)) {
         return NextResponse.json(
           {
             error:
-              "Jeres familie har allerede tilmeldt workshops. Brug «Tilføj familiemedlemmer» under Dine workshops for at udvide familien.",
+              "Jeres familie har allerede tilmeldt workshops. Brug «Tilføj familiemedlemmer» eller «Ret workshopvalg» under Dine workshops, hvis det er åbent.",
             code: "ALREADY_REGISTERED",
           },
           { status: 403 }

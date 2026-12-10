@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useFamily } from "@/context/FamilyContext";
 import { useAuth } from "@/context/AuthContext";
@@ -61,8 +62,11 @@ const WORKSHOP_LABELS: Record<string, string> = {
 };
 
 export default function TilmeldtePage() {
+  const searchParams = useSearchParams();
+  const rettelserLukket = searchParams.get("rettelser") === "lukket";
   const { selectedFamily, isKursusleder } = useFamily();
   const { email, familyName, adminNavn, setAuth } = useAuth();
+  const [workshopEditsAllowed, setWorkshopEditsAllowed] = useState(false);
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +82,22 @@ export default function TilmeldtePage() {
     !isKursusleder && (email?.trim() || familyName?.trim())
       ? (email?.trim() || familyName?.trim() || null)
       : null;
+
+  useEffect(() => {
+    if (isKursusleder) return;
+    let cancelled = false;
+    fetch("/api/workshop-edits-settings", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled) setWorkshopEditsAllowed(Boolean(data?.editsAllowed));
+      })
+      .catch(() => {
+        if (!cancelled) setWorkshopEditsAllowed(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isKursusleder]);
 
   useEffect(() => {
     if (!familyLogin) return;
@@ -412,14 +432,30 @@ export default function TilmeldtePage() {
               <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-xl font-semibold text-slate-800">Familiemedlemmer</h2>
                 {familyLogin && (
-                  <Link
-                    href="/workshop-tilmelding?tilfoej=1"
-                    className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 hover:bg-amber-100"
-                  >
-                    Tilføj familiemedlemmer
-                  </Link>
+                  <div className="flex flex-wrap gap-2">
+                    {workshopEditsAllowed && (
+                      <Link
+                        href="/workshop-tilmelding?rediger=1"
+                        className="rounded-lg border border-sky-400 bg-sky-50 px-3 py-2 text-sm font-medium text-sky-900 hover:bg-sky-100"
+                      >
+                        Ret workshopvalg
+                      </Link>
+                    )}
+                    <Link
+                      href="/workshop-tilmelding?tilfoej=1"
+                      className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 hover:bg-amber-100"
+                    >
+                      Tilføj familiemedlemmer
+                    </Link>
+                  </div>
                 )}
               </div>
+              {rettelserLukket && (
+                <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                  Det er ikke muligt at rette workshopvalg lige nu — kursuslederen har lukket for
+                  rettelser.
+                </p>
+              )}
               <div className="space-y-4">
                 {members.map((member) => (
                   <div

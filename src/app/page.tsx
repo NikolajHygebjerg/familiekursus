@@ -85,6 +85,47 @@ export default function AntalPage() {
   const [exporting, setExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [workshopEditsAllowed, setWorkshopEditsAllowed] = useState(false);
+  const [workshopEditsSaving, setWorkshopEditsSaving] = useState(false);
+  const [workshopEditsMessage, setWorkshopEditsMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isKursusleder || !email) return;
+    fetch(`/api/workshop-edits-settings?email=${encodeURIComponent(email)}`, {
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setWorkshopEditsAllowed(Boolean(data.editsAllowed));
+      })
+      .catch(() => undefined);
+  }, [isKursusleder, email]);
+
+  async function handleToggleWorkshopEdits() {
+    if (!email) return;
+    const next = !workshopEditsAllowed;
+    setWorkshopEditsSaving(true);
+    setWorkshopEditsMessage(null);
+    try {
+      const res = await fetch("/api/workshop-edits-settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, editsAllowed: next }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      setWorkshopEditsAllowed(next);
+      setWorkshopEditsMessage(
+        next
+          ? "Familier kan nu rette workshopvalg under Dine workshops."
+          : "Rettelser er lukket for familier."
+      );
+    } catch (err) {
+      setWorkshopEditsMessage(err instanceof Error ? err.message : "Kunne ikke gemme");
+    } finally {
+      setWorkshopEditsSaving(false);
+    }
+  }
 
   useEffect(() => {
     setLoading(true);
@@ -211,6 +252,35 @@ export default function AntalPage() {
             </p>
           )}
         </header>
+
+        {isKursusleder && email && (
+          <section className="mb-6 rounded-xl border border-amber-200 bg-amber-50/90 p-4 text-sm text-slate-800 shadow-sm">
+            <p className="font-medium text-amber-950">
+              {workshopEditsAllowed
+                ? "Familier kan rette workshopvalg i appen."
+                : "Familier kan ikke rette workshopvalg (lukket)."}
+            </p>
+            <p className="mt-2 text-slate-700">
+              Når det er åbent, finder familier «Ret workshopvalg» under Dine workshops. Ledsager-regler
+              for børn under 10 år gælder stadig. Luk rettelser inden kurset starter.
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleToggleWorkshopEdits()}
+              disabled={workshopEditsSaving}
+              className="mt-3 rounded-lg bg-amber-500 px-4 py-2.5 font-medium text-white hover:bg-amber-600 disabled:opacity-50"
+            >
+              {workshopEditsSaving
+                ? "Gemmer..."
+                : workshopEditsAllowed
+                  ? "Luk for rettelser"
+                  : "Åbn for rettelser"}
+            </button>
+            {workshopEditsMessage && (
+              <p className="mt-2 text-xs text-slate-600">{workshopEditsMessage}</p>
+            )}
+          </section>
+        )}
 
         <nav className="mb-6 flex flex-wrap gap-2">
           {WORKSHOP_TABS.map((key) => (
