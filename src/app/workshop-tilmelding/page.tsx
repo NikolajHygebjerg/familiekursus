@@ -9,7 +9,7 @@ import {
   peekPostRegistrationWelcome,
 } from "@/lib/post-registration-welcome";
 import { DEFAULT_KURSUS_YEAR } from "@/lib/kursus-year";
-import type { WorkshopSlotKey } from "@/lib/airtable";
+import { normalizeWorkshopName, type WorkshopSlotKey } from "@/lib/airtable";
 import {
   type AdultEscortGap,
   type ExternalEscortDraft,
@@ -686,6 +686,33 @@ export default function WorkshopTilmeldingPage() {
     []
   );
 
+  const resetAllWorkshopChoices = useCallback(() => {
+    if (
+      !window.confirm(
+        "Nulstil alle workshopvalg for familien? I skal vælge workshops og ledsagere forfra, indtil I bekræfter."
+      )
+    ) {
+      return;
+    }
+    const emptySlot: WorkshopPersonDraft = {
+      workshop1: "",
+      workshop2: "",
+      workshop3: "",
+      workshop4: "",
+    };
+    const nextDraft: WorkshopDraft = {};
+    for (const m of members) {
+      nextDraft[m.navn] = { ...emptySlot };
+    }
+    setDraft(nextDraft);
+    setExternalEscorts({});
+    setSoloWithoutAdult({});
+    setEscortQueue([]);
+    setConflicts(null);
+    setError(null);
+    setStep(childrenInFamily.length > 0 ? "children" : "adults");
+  }, [members, childrenInFamily.length]);
+
   const setChildSoloWithoutAdult = useCallback(
     (childNavn: string, slot: MainWorkshopSlot, solo: boolean) => {
       setSoloWithoutAdult((prev) => ({
@@ -1020,10 +1047,21 @@ export default function WorkshopTilmeldingPage() {
         )}
 
         {editWorkshopsMode && (
-          <p className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950">
-            I retter jeres workshopvalg. Barn under 10 år skal stadig have valgt voksen fra familien
-            (eller ledsager fra anden familie) på de hold, hvor det gælder.
-          </p>
+          <div className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950">
+            <p>
+              I retter jeres workshopvalg. Barn under 10 år skal stadig have valgt voksen fra familien
+              (eller ledsager fra anden familie) på de hold, hvor det gælder.
+            </p>
+            {(step === "children" || step === "adults") && members.length > 0 && !loading && (
+              <button
+                type="button"
+                onClick={resetAllWorkshopChoices}
+                className="mt-3 w-full rounded-lg border border-sky-300 bg-white px-4 py-2.5 text-sm font-medium text-sky-900 hover:bg-sky-100/80 sm:w-auto"
+              >
+                Nulstil alle workshopvalg
+              </button>
+            )}
+          </div>
         )}
 
         {step === "family" && (
@@ -1143,6 +1181,7 @@ export default function WorkshopTilmeldingPage() {
                     soloWithoutAdult={soloWithoutAdult}
                     externalEscorts={externalEscorts}
                     adults={adultsInFamily}
+                    useAllAdultsForEscort={editWorkshopsMode}
                     onWorkshopChange={(slot, value) => setMemberWorkshopChoice(child.navn, slot, value)}
                     onFamilyEscort={(slot, adultNavn, workshopName) =>
                       setChildFamilyEscort(child.navn, slot, adultNavn, workshopName)
@@ -1298,12 +1337,14 @@ export default function WorkshopTilmeldingPage() {
             queueSize={escortQueue.length}
             child={members.find((m) => m.navn === escortQueue[0].childNavn) ?? null}
             adults={
-              filterAdultsAvailableForEscortSlot(
-                adultsInFamily,
-                draft,
-                escortQueue[0].slot,
-                escortQueue[0].workshopName
-              ) as FamilyMember[]
+              (editWorkshopsMode
+                ? adultsInFamily
+                : filterAdultsAvailableForEscortSlot(
+                    adultsInFamily,
+                    draft,
+                    escortQueue[0].slot,
+                    escortQueue[0].workshopName
+                  )) as FamilyMember[]
             }
             onAssignFamily={(adultNavn) => assignFamilyAdultToGap(escortQueue[0], adultNavn)}
             onAssignExternal={(voksenNavn) => assignExternalAdultToGap(escortQueue[0], voksenNavn)}
@@ -1325,6 +1366,7 @@ function ChildWorkshopCard({
   soloWithoutAdult,
   externalEscorts,
   adults,
+  useAllAdultsForEscort,
   onWorkshopChange,
   onFamilyEscort,
   onExternalEscort,
@@ -1336,6 +1378,7 @@ function ChildWorkshopCard({
   soloWithoutAdult: SoloWithoutAdultDraft;
   externalEscorts: ExternalEscortDraft;
   adults: FamilyMember[];
+  useAllAdultsForEscort?: boolean;
   onWorkshopChange: (slot: MainWorkshopSlot, value: string) => void;
   onFamilyEscort: (slot: MainWorkshopSlot, adultNavn: string, workshopName: string) => void;
   onExternalEscort: (slot: MainWorkshopSlot, name: string) => void;
@@ -1369,9 +1412,9 @@ function ChildWorkshopCard({
               ? findFamilyAdultOnChildSlot(adults, draft, slot, workshopName)
               : null;
           const escortAdults =
-            workshopName.length > 0
+            workshopName.length > 0 && !useAllAdultsForEscort
               ? filterAdultsAvailableForEscortSlot(adults, draft, slot, workshopName)
-              : adults;
+              : adults.filter((a) => memberIsAdult(a));
 
           return (
             <div
@@ -1444,12 +1487,22 @@ function ChildWorkshopCard({
                         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
                       >
                         <option value="">— Vælg voksen —</option>
-                        {escortAdults.map((a) => (
-                          <option key={a.navn} value={a.navn}>
-                            {a.navn}
-                            {a.alder != null ? ` (${a.alder} år)` : ""}
-                          </option>
-                        ))}
+                        {escortAdults.map((a) => {
+                          const adultOnSlot = draft[a.navn]?.[slot]?.trim();
+                          const onOtherWorkshop =
+                            useAllAdultsForEscort &&
+                            adultOnSlot &&
+                            workshopName &&
+                            normalizeWorkshopName(adultOnSlot) !==
+                              normalizeWorkshopName(workshopName);
+                          return (
+                            <option key={a.navn} value={a.navn}>
+                              {a.navn}
+                              {a.alder != null ? ` (${a.alder} år)` : ""}
+                              {onOtherWorkshop ? ` – skifter til ${workshopName}` : ""}
+                            </option>
+                          );
+                        })}
                         {allowExternal && (
                           <option value={EXTERNAL_FAMILY_ESCORT_VALUE}>
                             Vælg en voksen fra en anden familie (fornavn)
